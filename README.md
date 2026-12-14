@@ -6,6 +6,22 @@
 
 StageRAG is a lightweight, production-ready RAG framework designed to give you precise control over the speed-versus-accuracy trade-off. It allows you to build high-factuality applications while gracefully managing uncertainty in LLM responses.
 
+## At a glance
+
+| | Speed mode | Precision mode |
+|---|---|---|
+| **Pipeline** | 3 steps: normalize (1B), filter retrieved context (3B), generate (1B) | 4 steps: normalize (1B), retrieve, synthesize (3B), final answer (3B) |
+| **Retrieval** | top-3 from a FAISS index | top-5 from a FAISS index |
+| **Avg latency** | 3.3 s | 7.8 s |
+| **Avg confidence** | 0.72 | 0.83 |
+
+Latency and confidence are averages measured on an NVIDIA RTX 3090 with 4-bit quantization.
+
+- **Confidence-gated answers:** every answer gets a 4-component confidence score (retrieval quality, answer structure, relevance, uncertainty wording). Depending on the score the system returns the answer, returns it with a "please verify" note, or declines to answer.
+- **Small models:** Llama 3.2 1B and 3B Instruct, 4-bit quantization, roughly 5-10 GB of GPU memory.
+- **Bring your own knowledge base:** a JSONL file of conversations; embeddings (`all-MiniLM-L6-v2`) and the FAISS index are built automatically; LRU cache for repeated queries.
+- **Tested components:** 34 pytest test functions covering the cache, the confidence evaluator and retrieval.
+
 ## 🌟 Features
 
 - **Dual-Mode Pipelines:** Dynamically switch between two processing modes based on your needs:
@@ -238,6 +254,23 @@ StageRAG/
 
 ## 🎯 Architecture
 
+```mermaid
+flowchart LR
+    Q(["User query"]) --> N["1B model<br/>normalize query"]
+    N --> R["Retrieve from FAISS<br/>(similarity threshold 0.3)"]
+    R --> M{"Mode"}
+    M -- "Speed" --> F["3B model<br/>filter and organize context"]
+    F --> G1["1B model<br/>generate answer"]
+    M -- "Precision" --> S["3B model<br/>synthesize context"]
+    S --> G2["3B model<br/>final answer"]
+    G1 --> C["Confidence evaluator<br/>retrieval, structure, relevance, uncertainty"]
+    G2 --> C
+    C --> D{"Recommendation"}
+    D -- "provide_answer" --> A1(["Answer"])
+    D -- "provide_with_warning" --> A2(["Answer + verify note"])
+    D -- "otherwise" --> A3(["Decline and ask to rephrase"])
+```
+
 ### Speed Mode (3-step Pipeline)
 ```
 User Input → [1B] Normalize → [3B] RAG Filter → [1B] Generate Answer → Response
@@ -267,6 +300,12 @@ Contains 1,000 domain-specific Q&A pairs covering:
 - Open-Ended General Instruction Following
 - Employee benefits information
 - Practical, Real-World Q&A
+
+## 🔎 Evaluation status and limitations
+
+- The confidence score is a weighted heuristic (weights in `stagerag/config.py`), not a calibrated probability.
+- The published benchmark covers latency and mean confidence on one GPU. A factuality or hallucination-rate evaluation against a baseline without retrieval has not been published yet.
+- Llama 3.2 models are gated on HuggingFace and need an approved access request.
 
 ## 🤝 Contributing
 
