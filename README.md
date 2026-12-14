@@ -271,6 +271,47 @@ flowchart LR
     D -- "otherwise" --> A3(["Decline and ask to rephrase"])
 ```
 
+### Confidence scoring and response gating
+
+Each answer is scored on four components (retrieval quality, answer structure, relevance, uncertainty wording). With the default config each component has weight 0.25, and the weighted sum selects the response strategy:
+
+```mermaid
+flowchart LR
+    A["Answer + retrieved context"] --> S1["retrieval score"]
+    A --> S2["basic_quality score"]
+    A --> S3["relevance score"]
+    A --> S4["uncertainty score"]
+    S1 --> W["Weighted sum<br/>(0.25 each by default)"]
+    S2 --> W
+    S3 --> W
+    S4 --> W
+    W --> T{"Final confidence"}
+    T -- ">= 0.6" --> R1(["provide_answer"])
+    T -- "0.4 to < 0.6" --> R2(["provide_with_warning"])
+    T -- "< 0.4" --> R3(["apologize_and_refuse"])
+```
+
+![How the confidence score gates the response](assets/fig_confidence_gating.png)
+
+### LRU cache around every model call
+
+Every generation step goes through the same cache, keyed by model size (1B or 3B), prompt and step name, so repeated sub-prompts skip generation:
+
+```mermaid
+sequenceDiagram
+    participant P as Pipeline step
+    participant C as LRUCache
+    participant M as Llama 1B or 3B
+    P->>C: get(model, prompt, step)
+    alt cache hit
+        C-->>P: cached text
+    else cache miss
+        P->>M: generate(prompt)
+        M-->>P: generated text
+        P->>C: set(model, prompt, step, text)
+    end
+```
+
 ### Speed Mode (3-step Pipeline)
 ```
 User Input → [1B] Normalize → [3B] RAG Filter → [1B] Generate Answer → Response
@@ -289,6 +330,8 @@ User Input → [1B] Normalize → [3B] RAG Retrieve → [3B] Synthesize → [3B]
 | Precision | 7.8s | 0.83 | Complex queries, critical decisions |
 
 *Tested on NVIDIA RTX 3090 GPU with 4-bit quantization*
+
+![Speed vs Precision: average latency and confidence](assets/fig_speed_vs_precision.png)
 
 ## 📦 Dataset
 
